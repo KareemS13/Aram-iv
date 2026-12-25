@@ -53,16 +53,40 @@ jobs:
           CDS_URL: ${{ secrets.CDS_URL }}
           CDS_KEY: ${{ secrets.CDS_KEY }}
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           python - <<'EOF'
+          import subprocess
           from datetime import date, timedelta
           from config import RAW_ERA5_DIR
           from era5_client import ERA5Client
 
           end = date.today() - timedelta(days=5)   # ERA5 has ~5 day lag
-          start = date(2019, 1, 1)
           client = ERA5Client(download_dir=RAW_ERA5_DIR)
-          paths = client.fetch_date_range(start, end)
-          print(f"ERA5 files: {len(paths)}")
+          year, month = 2019, 1
+          paths = 0
+          while (year, month) <= (end.year, end.month):
+              path = client.fetch_month(year, month)
+              if path is not None:
+                  paths += 1
+                  subprocess.run(["git", "add", str(path)], check=True)
+                  result = subprocess.run(
+                      ["git", "diff", "--cached", "--quiet", "--", str(path)],
+                      check=False,
+                  )
+                  if result.returncode == 1:
+                      subprocess.run(
+                          ["git", "commit", "-m", f"chore: cache ERA5 {year}-{month:02d}"],
+                          check=True,
+                      )
+                      subprocess.run(["git", "push"], check=True)
+                  elif result.returncode != 0:
+                      raise subprocess.CalledProcessError(result.returncode, result.args)
+              month += 1
+              if month > 12:
+                  month = 1
+                  year += 1
+          print(f"ERA5 files available: {paths}")
           EOF
 
       - name: Process ERA5 NetCDF → daily CSV
@@ -125,6 +149,6 @@ jobs:
           # timer and stops it from auto-disabling this schedule (even in runs
           # with no new NO2/ERA5 data to commit).
           date -u +"%Y-%m-%dT%H:%M:%SZ" > data/processed/last_refresh.txt
-          git add data/processed/ models/ensemble_no2.pkl figures/ data/processed/last_refresh.txt
+          git add data/raw_era5/ data/processed/ models/ensemble_no2.pkl figures/ data/processed/last_refresh.txt
           git commit -m "chore: refresh NO2 data and retrain model [$(date -u +%Y-%m-%d)]"
           git push
