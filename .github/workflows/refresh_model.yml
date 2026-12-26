@@ -64,14 +64,9 @@ jobs:
           end = date.today() - timedelta(days=5)   # ERA5 has ~5 day lag
           client = ERA5Client(download_dir=RAW_ERA5_DIR)
 
-          # Refresh only a recent rolling window. Historical NetCDF files are
-          # already cached in the repository and do not need to be rechecked.
-          month = end.month - 6
-          year = end.year
-          if month <= 0:
-              month += 12
-              year -= 1
-
+          # Preserve full 2019-present coverage. Existing monthly files are skipped
+          # immediately, and any missing historical month is downloaded once.
+          year, month = 2019, 1
           paths = 0
           while (year, month) <= (end.year, end.month):
               path = client.fetch_month(year, month)
